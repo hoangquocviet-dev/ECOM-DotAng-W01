@@ -825,6 +825,13 @@ namespace phase_1.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ReferralCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("ReferredById")
+                        .HasColumnType("int");
+
                     b.Property<string>("ResetPasswordToken")
                         .HasColumnType("nvarchar(max)");
 
