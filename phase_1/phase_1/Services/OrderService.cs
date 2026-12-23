@@ -1,7 +1,12 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using phase_1.Data;
 using phase_1.Models;
 using phase_1.Repositories;
 using phase_1.Services.Interfaces;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -22,8 +27,19 @@ namespace phase_1.Services
         private readonly IUserRepository _userRepository;
         private readonly IHubContext<NotificationHub> _hubContext;
         private readonly ICompanySettingRepository _companySettingRepository;
+        private readonly ApplicationDbContext? _context;
+        private readonly ILogger<OrderService> _logger;
 
-        public OrderService(IOrderRepository orderRepository, ICartRepository cartRepository, IProductRepository productRepository, IVoucherRepository voucherRepository, IUserRepository userRepository, IHubContext<NotificationHub> hubContext, ICompanySettingRepository companySettingRepository)
+        public OrderService(
+            IOrderRepository orderRepository,
+            ICartRepository cartRepository,
+            IProductRepository productRepository,
+            IVoucherRepository voucherRepository,
+            IUserRepository userRepository,
+            IHubContext<NotificationHub> hubContext,
+            ICompanySettingRepository companySettingRepository,
+            ILogger<OrderService> logger,
+            ApplicationDbContext? context = null)
         {
             _orderRepository = orderRepository;
             _cartRepository = cartRepository;
@@ -32,6 +48,8 @@ namespace phase_1.Services
             _userRepository = userRepository;
             _hubContext = hubContext;
             _companySettingRepository = companySettingRepository;
+            _logger = logger;
+            _context = context;
         }
 
         public async Task<Order?> CheckoutAsync(int userId, string shippingAddress, string paymentMethod, string? voucherCode = null)
@@ -42,71 +60,135 @@ namespace phase_1.Services
                 return null;
             }
 
-            var order = new Order
+            IDbContextTransaction? transaction = null;
+            if (_context != null && _context.Database.IsRelational())
             {
-                UserId = userId,
-                ShippingAddress = shippingAddress,
-                OrderDate = DateTime.UtcNow,
-                Status = "Pending",
-                TotalAmount = 0,
-                PaymentMethod = paymentMethod,
-                PaymentStatus = "Pending"
-            };
+                transaction = await _context.Database.BeginTransactionAsync();
+            }
 
-            foreach (var item in cart.CartItems)
+            try
             {
-                var product = await _productRepository.GetByIdAsync(item.ProductId);
-                if (product != null)
+                // 1. Validate voucher BEFORE mutating any inventory
+                Voucher? appliedVoucher = null;
+                if (!string.IsNullOrWhiteSpace(voucherCode))
                 {
-                    if (product.StockQuantity >= item.Quantity)
+                    var voucher = await _voucherRepository.GetVoucherByCodeAsync(voucherCode.Trim());
+                    if (voucher == null || voucher.ExpiryDate <= DateTime.UtcNow || voucher.UsedCount >= voucher.UsageLimit)
                     {
-                        product.StockQuantity -= item.Quantity;
-                        await _productRepository.UpdateAsync(product);
+                        throw new ArgumentException("Mã giảm giá không hợp lệ, đã hết hạn hoặc hết lượt sử dụng.");
+                    }
+                    appliedVoucher = voucher;
+                }
 
-                        if (product.StockQuantity < product.LowStockThreshold)
-                        {
-                            await _hubContext.Clients.All.SendAsync("ReceiveLowStockAlert", product.Id, product.Name, product.StockQuantity);
-                        }
+                // 2. Validate ALL cart items & stock availability BEFORE deducting inventory or creating order
+                var validatedItems = new List<(CartItem Item, Product Product)>();
+                foreach (var item in cart.CartItems)
+                {
+                    if (item.Quantity <= 0)
+                    {
+                        throw new ArgumentException($"Số lượng không hợp lệ cho sản phẩm #{item.ProductId}.");
+                    }
+
+                    var product = await _productRepository.GetByIdAsync(item.ProductId);
+                    if (product == null)
+                    {
+                        throw new InvalidOperationException($"Sản phẩm #{item.ProductId} không tồn tại.");
+                    }
+
+                    if (product.StockQuantity < item.Quantity)
+                    {
+                        throw new InvalidOperationException(
+                            $"Sản phẩm '{product.Name}' không đủ tồn kho (còn {product.StockQuantity}, yêu cầu {item.Quantity}).");
+                    }
+
+                    validatedItems.Add((item, product));
+                }
+
+                // 3. Build order, deduct inventory, and apply voucher atomically within transaction
+                var order = new Order
+                {
+                    UserId = userId,
+                    ShippingAddress = shippingAddress,
+                    OrderDate = DateTime.UtcNow,
+                    Status = "Pending",
+                    TotalAmount = 0,
+                    PaymentMethod = paymentMethod,
+                    PaymentStatus = "Pending"
+                };
+
+                var lowStockAlerts = new List<(int Id, string Name, int RemainingStock)>();
+
+                foreach (var (item, product) in validatedItems)
+                {
+                    product.StockQuantity -= item.Quantity;
+                    await _productRepository.UpdateAsync(product);
+
+                    if (product.StockQuantity < product.LowStockThreshold)
+                    {
+                        lowStockAlerts.Add((product.Id, product.Name, product.StockQuantity));
                     }
 
                     var orderDetail = new OrderDetail
                     {
                         ProductId = item.ProductId,
+                        Product = product,
                         Quantity = item.Quantity,
                         UnitPrice = product.Price
                     };
                     order.OrderDetails.Add(orderDetail);
-                    order.TotalAmount += (orderDetail.Quantity * orderDetail.UnitPrice);
+                    order.TotalAmount += orderDetail.Quantity * orderDetail.UnitPrice;
                 }
-            }
 
-            if (!string.IsNullOrEmpty(voucherCode))
-            {
-                var voucher = await _voucherRepository.GetVoucherByCodeAsync(voucherCode);
-                if (voucher != null && voucher.ExpiryDate > DateTime.UtcNow && voucher.UsedCount < voucher.UsageLimit)
+                if (appliedVoucher != null)
                 {
-                    order.VoucherId = voucher.Id;
-                    order.DiscountAmount = voucher.DiscountAmount;
-                    order.TotalAmount -= voucher.DiscountAmount;
-                    if (order.TotalAmount < 0) order.TotalAmount = 0;
+                    order.VoucherId = appliedVoucher.Id;
+                    order.DiscountAmount = appliedVoucher.DiscountAmount;
+                    order.TotalAmount = Math.Max(0, order.TotalAmount - appliedVoucher.DiscountAmount);
 
-                    voucher.UsedCount++;
-                    await _voucherRepository.UpdateVoucherAsync(voucher);
+                    appliedVoucher.UsedCount++;
+                    await _voucherRepository.UpdateVoucherAsync(appliedVoucher);
                 }
-                else
+
+                var createdOrder = await _orderRepository.CreateOrderAsync(order);
+
+                foreach (var item in cart.CartItems.ToList())
                 {
-                    throw new ArgumentException("Mã giảm giá không hợp lệ, đã hết hạn hoặc hết lượt sử dụng.");
+                    await _cartRepository.RemoveCartItemAsync(item);
+                }
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync();
+                }
+
+                _logger.LogInformation("Order #{OrderId} created for user #{UserId} (Total={TotalAmount}, PaymentMethod={PaymentMethod})",
+                    createdOrder.Id, userId, createdOrder.TotalAmount, paymentMethod);
+
+                // 4. Send low-stock alerts ONLY to Admins group after transaction commits
+                foreach (var alert in lowStockAlerts)
+                {
+                    await _hubContext.Clients.Group(NotificationHub.AdminsGroup)
+                        .SendAsync("ReceiveLowStockAlert", alert.Id, alert.Name, alert.RemainingStock);
+                }
+
+                return createdOrder;
+            }
+            catch (Exception ex)
+            {
+                if (transaction != null)
+                {
+                    await transaction.RollbackAsync();
+                }
+                _logger.LogWarning(ex, "Checkout failed for user #{UserId}", userId);
+                throw;
+            }
+            finally
+            {
+                if (transaction != null)
+                {
+                    await transaction.DisposeAsync();
                 }
             }
-
-            var createdOrder = await _orderRepository.CreateOrderAsync(order);
-
-            foreach (var item in cart.CartItems.ToList())
-            {
-                await _cartRepository.RemoveCartItemAsync(item);
-            }
-
-            return createdOrder;
         }
 
         public async Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId)
@@ -117,6 +199,11 @@ namespace phase_1.Services
         public async Task<IEnumerable<Order>> GetAllOrdersAsync()
         {
             return await _orderRepository.GetAllOrdersAsync();
+        }
+
+        public async Task<Order?> GetOrderByIdAsync(int orderId)
+        {
+            return await _orderRepository.GetOrderByIdAsync(orderId);
         }
 
         public async Task<Order?> UpdateOrderStatusAsync(int orderId, string newStatus)
@@ -158,8 +245,11 @@ namespace phase_1.Services
 
             order.Status = newStatus;
             await _orderRepository.UpdateOrderAsync(order);
-            
-            await _hubContext.Clients.All.SendAsync("ReceiveOrderStatusUpdate", order.Id, order.Status, order.UserId);
+
+            _logger.LogInformation("Order #{OrderId} status updated to {Status} for user #{UserId}", order.Id, order.Status, order.UserId);
+
+            await _hubContext.Clients.User(order.UserId.ToString())
+                .SendAsync("ReceiveOrderStatusUpdate", order.Id, order.Status, order.UserId);
 
             return order;
         }

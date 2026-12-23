@@ -26,8 +26,11 @@ namespace phase_1.Repositories
         public async Task<IEnumerable<Order>> GetAllOrdersAsync()
         {
             return await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.User)
                 .Include(o => o.OrderDetails)
                 .ThenInclude(od => od.Product)
+                .ThenInclude(p => p!.ProductImages)
                 .OrderByDescending(o => o.OrderDate)
                 .ToListAsync();
         }
@@ -35,8 +38,11 @@ namespace phase_1.Repositories
         public async Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId)
         {
             return await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.User)
                 .Include(o => o.OrderDetails)
                 .ThenInclude(od => od.Product)
+                .ThenInclude(p => p!.ProductImages)
                 .Where(o => o.UserId == userId)
                 .OrderByDescending(o => o.OrderDate)
                 .ToListAsync();
@@ -49,6 +55,7 @@ namespace phase_1.Repositories
                 .Include(o => o.Voucher)
                 .Include(o => o.OrderDetails)
                 .ThenInclude(od => od.Product)
+                .ThenInclude(p => p!.ProductImages)
                 .FirstOrDefaultAsync(o => o.Id == orderId);
         }
 

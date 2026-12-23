@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 
 export interface OrderItem {
@@ -22,46 +22,86 @@ export interface Order {
   shippingAddress: string;
   orderDate: Date;
   totalAmount: number;
-  paymentStatus: 'Paid' | 'Unpaid';
-  paymentMethod: 'COD' | 'MOMO';
+  paymentStatus: 'Paid' | 'Unpaid' | 'Pending' | 'Failed';
+  paymentMethod: 'COD' | 'MoMo' | 'MOMO';
   orderStatus: 'Pending' | 'Processing' | 'Shipping' | 'Completed' | 'Cancelled';
   items?: OrderItem[];
+}
+
+interface BackendOrderDetailDto {
+  id: number;
+  productId: number;
+  productName: string;
+  imageUrl?: string;
+  quantity: number;
+  unitPrice: number;
+  total?: number;
+}
+
+interface BackendOrderDto {
+  id: number;
+  orderCode?: string;
+  userId: number;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  orderDate: string;
+  totalAmount: number;
+  status: string;
+  shippingAddress: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  orderDetails?: BackendOrderDetailDto[];
 }
 
 @Injectable({ providedIn: 'root' })
 export class AdminOrderService {
   private http = inject(HttpClient);
-  private apiUrl = environment.apiUrl;
+  private apiUrl = `${environment.apiUrl}/Orders`;
 
   getOrders(): Observable<Order[]> {
-    return this.http.get<Order[]>(`${this.apiUrl}/admin/orders`).pipe(
-      catchError(err => {
-        console.error('API Error, falling back to mock data:', err);
-        return of(this.getMockOrders());
-      })
+    return this.http.get<BackendOrderDto[]>(this.apiUrl).pipe(
+      map(list => list.map(dto => this.mapOrder(dto)))
     );
   }
 
   getOrderDetails(id: number): Observable<Order> {
-    return this.http.get<Order>(`${this.apiUrl}/admin/orders/${id}`).pipe(
-      catchError(err => {
-        console.error('API Error, falling back to mock data:', err);
-        const order = this.getMockOrders().find(o => o.id === id);
-        return of(order || this.getMockOrders()[0]);
-      })
+    return this.http.get<BackendOrderDto>(`${this.apiUrl}/${id}`).pipe(
+      map(dto => this.mapOrder(dto))
     );
   }
-  
-  updateOrderStatus(id: number, status: string): Observable<boolean> {
-     // Mock update
-     return of(true);
+
+  updateOrderStatus(id: number, status: string): Observable<Order> {
+    return this.http.put<BackendOrderDto>(`${this.apiUrl}/${id}/status`, { status }).pipe(
+      map(dto => this.mapOrder(dto))
+    );
   }
 
-  private getMockOrders(): Order[] {
-    return [
-      { id: 1, orderCode: 'ORD-2023-001', customerName: 'Nguyễn Văn A', customerEmail: 'nguyenvana@gmail.com', customerPhone: '0901234567', shippingAddress: '123 Đường Số 1, Quận 1, TP.HCM', orderDate: new Date('2023-10-25T10:30:00'), totalAmount: 1450000, paymentStatus: 'Paid', paymentMethod: 'MOMO', orderStatus: 'Completed', items: [{ id: 1, productName: 'Áo Thun Basic', image: 'https://picsum.photos/50', price: 250000, quantity: 2, total: 500000 }, { id: 2, productName: 'Quần Jeans', image: 'https://picsum.photos/50', price: 950000, quantity: 1, total: 950000 }] },
-      { id: 2, orderCode: 'ORD-2023-002', customerName: 'Trần Thị B', customerEmail: 'tranthib@gmail.com', customerPhone: '0987654321', shippingAddress: '456 Lê Lợi, Quận Hải Châu, Đà Nẵng', orderDate: new Date('2023-10-26T14:15:00'), totalAmount: 350000, paymentStatus: 'Unpaid', paymentMethod: 'COD', orderStatus: 'Pending', items: [{ id: 3, productName: 'Nón Kết Nam', image: 'https://picsum.photos/50', price: 350000, quantity: 1, total: 350000 }] },
-      { id: 3, orderCode: 'ORD-2023-003', customerName: 'Lê Văn C', customerEmail: 'levanc@gmail.com', customerPhone: '0912345678', shippingAddress: '789 Trần Hưng Đạo, Hoàn Kiếm, Hà Nội', orderDate: new Date('2023-10-27T09:00:00'), totalAmount: 2500000, paymentStatus: 'Paid', paymentMethod: 'MOMO', orderStatus: 'Processing', items: [{ id: 4, productName: 'Giày Thể Thao', image: 'https://picsum.photos/50', price: 2500000, quantity: 1, total: 2500000 }] }
-    ];
+  exportInvoicePdf(id: number): Observable<Blob> {
+    return this.http.get(`${this.apiUrl}/${id}/invoice`, { responseType: 'blob' });
+  }
+
+  private mapOrder(dto: BackendOrderDto): Order {
+    return {
+      id: dto.id,
+      orderCode: dto.orderCode || `ORD-${String(dto.id).padStart(5, '0')}`,
+      customerName: dto.customerName || `User #${dto.userId}`,
+      customerEmail: dto.customerEmail || '',
+      customerPhone: dto.customerPhone || '',
+      shippingAddress: dto.shippingAddress || '',
+      orderDate: new Date(dto.orderDate),
+      totalAmount: dto.totalAmount,
+      paymentStatus: (dto.paymentStatus as Order['paymentStatus']) || 'Pending',
+      paymentMethod: (dto.paymentMethod as Order['paymentMethod']) || 'COD',
+      orderStatus: (dto.status as Order['orderStatus']) || 'Pending',
+      items: (dto.orderDetails || []).map(d => ({
+        id: d.id,
+        productName: d.productName || `Product #${d.productId}`,
+        image: d.imageUrl || 'https://placehold.co/50x50',
+        price: d.unitPrice,
+        quantity: d.quantity,
+        total: d.total ?? d.unitPrice * d.quantity
+      }))
+    };
   }
 }

@@ -12,7 +12,7 @@
       }">{{ order.orderStatus }}</span>
     </div>
     <div class="action-group">
-      <button class="btn btn-outline" (click)="exportPDF(order.orderCode)">
+      <button class="btn btn-outline" (click)="exportPDF(order.id, order.orderCode)">
         <span>📄</span> Xuất Hóa đơn PDF
       </button>
     </div>

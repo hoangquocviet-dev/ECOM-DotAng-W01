@@ -25,11 +25,11 @@ export class HomeService {
 
   getFeaturedProducts(): Observable<IProduct[]> {
     return of([
-      { id: 1, name: 'Bút Bi Thiên Long', price: 5000, imageUrl: 'https://placehold.co/300x300/eee/333?text=B%C3%BAt', rating: 4.5, reviewCount: 120, isNew: true },
-      { id: 2, name: 'Vở Hồng Hà 96 Trang', price: 12000, imageUrl: 'https://placehold.co/300x300/eee/333?text=V%E1%BB%9F', rating: 4.8, reviewCount: 85 },
-      { id: 3, name: 'Hộp Bút Deli', price: 45000, discountPrice: 35000, imageUrl: 'https://placehold.co/300x300/eee/333?text=H%E1%BB%99p+b%C3%BAt', rating: 4.0, reviewCount: 40 },
-      { id: 4, name: 'Balo Đi Học Chống Nước', price: 250000, discountPrice: 199000, imageUrl: 'https://placehold.co/300x300/eee/333?text=Balo', rating: 4.9, reviewCount: 300, isNew: true },
-      { id: 5, name: 'Thước Kẻ 20cm', price: 3000, imageUrl: 'https://placehold.co/300x300/eee/333?text=Th%C6%B0%E1%BB%9Bc', rating: 4.2, reviewCount: 15 }
+      { id: 1, name: 'Bút Bi Thiên Long', slug: 'but-bi-thien-long', price: 5000, imageUrl: 'https://placehold.co/300x300/eee/333?text=B%C3%BAt', rating: 4.5, reviewCount: 120, isNew: true },
+      { id: 2, name: 'Vở Hồng Hà 96 Trang', slug: 'vo-hong-ha-96-trang', price: 12000, imageUrl: 'https://placehold.co/300x300/eee/333?text=V%E1%BB%9F', rating: 4.8, reviewCount: 85 },
+      { id: 3, name: 'Hộp Bút Deli', slug: 'hop-but-deli', price: 45000, discountPrice: 35000, imageUrl: 'https://placehold.co/300x300/eee/333?text=H%E1%BB%99p+b%C3%BAt', rating: 4.0, reviewCount: 40 },
+      { id: 4, name: 'Balo Đi Học Chống Nước', slug: 'balo-di-hoc-chong-nuoc', price: 250000, discountPrice: 199000, imageUrl: 'https://placehold.co/300x300/eee/333?text=Balo', rating: 4.9, reviewCount: 300, isNew: true },
+      { id: 5, name: 'Thước Kẻ 20cm', slug: 'thuoc-ke-20cm', price: 3000, imageUrl: 'https://placehold.co/300x300/eee/333?text=Th%C6%B0%E1%BB%9Bc', rating: 4.2, reviewCount: 15 }
     ]);
   }
 
@@ -43,8 +43,8 @@ export class HomeService {
       startTime: new Date(),
       endTime: end,
       items: [
-        { id: 1, productId: 3, product: { id: 3, name: 'Hộp Bút Deli', price: 45000, imageUrl: 'https://placehold.co/300x300/eee/333?text=H%E1%BB%99p+b%C3%BAt' }, discountPercentage: 50, discountPrice: 22500, soldQuantity: 80, totalQuantity: 100 },
-        { id: 2, productId: 4, product: { id: 4, name: 'Balo Đi Học Chống Nước', price: 250000, imageUrl: 'https://placehold.co/300x300/eee/333?text=Balo' }, discountPercentage: 30, discountPrice: 175000, soldQuantity: 45, totalQuantity: 50 }
+        { id: 1, productId: 3, product: { id: 3, name: 'Hộp Bút Deli', slug: 'hop-but-deli', price: 45000, imageUrl: 'https://placehold.co/300x300/eee/333?text=H%E1%BB%99p+b%C3%BAt' }, discountPercentage: 50, discountPrice: 22500, soldQuantity: 80, totalQuantity: 100 },
+        { id: 2, productId: 4, product: { id: 4, name: 'Balo Đi Học Chống Nước', slug: 'balo-di-hoc-chong-nuoc', price: 250000, imageUrl: 'https://placehold.co/300x300/eee/333?text=Balo' }, discountPercentage: 30, discountPrice: 175000, soldQuantity: 45, totalQuantity: 50 }
       ]
     });
   }

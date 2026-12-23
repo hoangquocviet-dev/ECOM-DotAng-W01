@@ -17,7 +17,9 @@ namespace phase_1.Repositories
 
         public async Task<IEnumerable<Product>> GetAllAsync()
         {
-            return await _context.Products.ToListAsync();
+            return await _context.Products
+                .AsNoTracking()
+                .ToListAsync();
         }
 
         public async Task<Product?> GetByIdAsync(int id)
@@ -31,6 +33,7 @@ namespace phase_1.Repositories
         public async Task<Product?> GetBySlugAsync(string slug)
         {
             return await _context.Products
+                .AsNoTracking()
                 .Include(p => p.ProductVariants)
                 .Include(p => p.ProductImages)
                 .FirstOrDefaultAsync(p => p.Slug == slug);
@@ -56,6 +59,7 @@ namespace phase_1.Repositories
         public async Task<IEnumerable<Product>> SearchProductsAsync(string keyword)
         {
             return await _context.Products
+                .AsNoTracking()
                 .Include(p => p.Category)
                 .Include(p => p.ProductImages)
                 .Include(p => p.ProductVariants)
@@ -66,6 +70,7 @@ namespace phase_1.Repositories
         public async Task<IEnumerable<Product>> GetTop3HighestPricedByCategoryAsync(string category)
         {
             return await _context.Products
+                .AsNoTracking()
                 .Include(p => p.Category)
                 .Where(p => p.Category != null && p.Category.Name == category)
                 .OrderByDescending(p => p.Price)
@@ -76,6 +81,7 @@ namespace phase_1.Repositories
         public async Task<IEnumerable<CategoryTotal>> GetTotalPriceByCategoryAsync()
         {
             return await _context.Categories
+                .AsNoTracking()
                 .Select(c => new CategoryTotal
                 {
                     Category = c.Name,
@@ -87,6 +93,7 @@ namespace phase_1.Repositories
         public async Task<phase_1.DTOs.PagedResult<Product>> GetProductsPagedAsync(int pageNumber, int pageSize, int? categoryId = null, int? brandId = null, decimal? minPrice = null, decimal? maxPrice = null, string keyword = "")
         {
             var query = _context.Products
+                .AsNoTracking()
                 .Include(p => p.Category)
                 .Include(p => p.Brand)
                 .Include(p => p.ProductImages)

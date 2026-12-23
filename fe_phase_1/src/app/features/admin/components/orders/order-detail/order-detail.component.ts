@@ -27,12 +27,18 @@ export class OrderDetailComponent implements OnInit {
 
   updateStatus(id: number, status: string) {
     this.orderService.updateOrderStatus(id, status).subscribe(() => {
-      alert('Đã cập nhật trạng thái đơn hàng thành: ' + status);
       this.order$ = this.orderService.getOrderDetails(id);
     });
   }
 
-  exportPDF(orderCode: string) {
-    alert(`Đang xuất PDF hóa đơn cho đơn hàng ${orderCode}...`);
+  exportPDF(id: number, orderCode: string) {
+    this.orderService.exportInvoicePdf(id).subscribe(blob => {
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Invoice_${orderCode}.pdf`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    });
   }
 }

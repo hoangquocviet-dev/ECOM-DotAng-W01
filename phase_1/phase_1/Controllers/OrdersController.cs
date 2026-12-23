@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using phase_1.DTOs;
 using phase_1.Services.Interfaces;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 
@@ -14,11 +16,13 @@ namespace phase_1.Controllers
     {
         private readonly IOrderService _orderService;
         private readonly IMomoService _momoService;
+        private readonly ILogger<OrdersController> _logger;
 
-        public OrdersController(IOrderService orderService, IMomoService momoService)
+        public OrdersController(IOrderService orderService, IMomoService momoService, ILogger<OrdersController> logger)
         {
             _orderService = orderService;
             _momoService = momoService;
+            _logger = logger;
         }
 
         private int GetUserId()
@@ -34,27 +38,22 @@ namespace phase_1.Controllers
         [HttpPost("checkout")]
         public async Task<IActionResult> CheckoutAsync([FromBody] CheckoutRequest request)
         {
-            try
+            int userId = GetUserId();
+            var order = await _orderService.CheckoutAsync(userId, request.ShippingAddress, request.PaymentMethod, request.VoucherCode);
+            if (order == null)
             {
-                int userId = GetUserId();
-                var order = await _orderService.CheckoutAsync(userId, request.ShippingAddress, request.PaymentMethod, request.VoucherCode);
-                if (order == null)
-                {
-                    return BadRequest("Cart is empty or invalid.");
-                }
-                
-                if (request.PaymentMethod == "MoMo")
-                {
-                    var paymentUrl = await _momoService.CreatePaymentUrl(order);
-                    return Ok(new { order, paymentUrl });
-                }
+                return BadRequest("Cart is empty or invalid.");
+            }
 
-                return Ok(new { order, paymentUrl = "" });
-            }
-            catch (System.ArgumentException ex)
+            var orderDto = OrderResponseDto.FromEntity(order);
+
+            if (string.Equals(request.PaymentMethod, "MoMo", System.StringComparison.OrdinalIgnoreCase))
             {
-                return BadRequest(ex.Message);
+                var paymentUrl = await _momoService.CreatePaymentUrl(order);
+                return Ok(new { order = orderDto, paymentUrl });
             }
+
+            return Ok(new { order = orderDto, paymentUrl = "" });
         }
 
         [HttpGet("history")]
@@ -62,7 +61,7 @@ namespace phase_1.Controllers
         {
             int userId = GetUserId();
             var orders = await _orderService.GetOrdersByUserIdAsync(userId);
-            return Ok(orders);
+            return Ok(orders.Select(OrderResponseDto.FromEntity));
         }
 
         [Authorize(Roles = "Admin")]
@@ -70,7 +69,26 @@ namespace phase_1.Controllers
         public async Task<IActionResult> GetAllOrdersAsync()
         {
             var orders = await _orderService.GetAllOrdersAsync();
-            return Ok(orders);
+            return Ok(orders.Select(OrderResponseDto.FromEntity));
+        }
+
+        [HttpGet("{id}")]
+        public async Task<IActionResult> GetOrderByIdAsync(int id)
+        {
+            var order = await _orderService.GetOrderByIdAsync(id);
+            if (order == null)
+            {
+                return NotFound($"Order with ID {id} not found.");
+            }
+
+            int currentUserId = GetUserId();
+            if (order.UserId != currentUserId && !User.IsInRole("Admin"))
+            {
+                _logger.LogWarning("Blocked unauthorized order access attempt: User #{UserId} requested Order #{OrderId}", currentUserId, id);
+                return Forbid();
+            }
+
+            return Ok(OrderResponseDto.FromEntity(order));
         }
 
         [Authorize(Roles = "Admin")]
@@ -88,21 +106,27 @@ namespace phase_1.Controllers
                 return NotFound($"Order with ID {id} not found.");
             }
 
-            return Ok(order);
+            return Ok(OrderResponseDto.FromEntity(order));
         }
 
         [HttpGet("{id}/invoice")]
         public async Task<IActionResult> ExportInvoiceAsync(int id)
         {
-            try
+            var order = await _orderService.GetOrderByIdAsync(id);
+            if (order == null)
             {
-                var pdfBytes = await _orderService.GenerateInvoicePdfAsync(id);
-                return File(pdfBytes, "application/pdf", $"Invoice_{id}.pdf");
+                return NotFound($"Order with ID {id} not found.");
             }
-            catch (System.ArgumentException ex)
+
+            int currentUserId = GetUserId();
+            if (order.UserId != currentUserId && !User.IsInRole("Admin"))
             {
-                return NotFound(ex.Message);
+                _logger.LogWarning("Blocked IDOR invoice export attempt: User #{UserId} requested Invoice for Order #{OrderId}", currentUserId, id);
+                return Forbid();
             }
+
+            var pdfBytes = await _orderService.GenerateInvoicePdfAsync(id);
+            return File(pdfBytes, "application/pdf", $"Invoice_{id}.pdf");
         }
 
         [AllowAnonymous]

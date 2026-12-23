@@ -48,6 +48,10 @@ export class CartService {
     this.itemsSubject.next(items);
   }
 
+  clearCart() {
+    this.itemsSubject.next([]);
+  }
+
   getTotal(): number {
     return this.getItems().reduce((sum, item) => sum + item.totalPrice, 0);
   }
