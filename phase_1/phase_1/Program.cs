@@ -59,6 +59,7 @@ builder.Services.AddScoped<phase_1.Services.Interfaces.IBannerService, phase_1.S
 builder.Services.AddScoped<IPageRepository, PageRepository>();
 builder.Services.AddScoped<phase_1.Services.Interfaces.IPageService, phase_1.Services.PageService>();
 builder.Services.AddScoped<EmailService>();
+builder.Services.AddScoped<phase_1.Services.Interfaces.IAuthService, phase_1.Services.AuthService>();
 builder.Services.AddHostedService<phase_1.Services.AbandonedCartHostedService>();
 builder.Services.AddHttpClient<phase_1.Services.Interfaces.IChatService, phase_1.Services.ChatService>();
 builder.Services.AddControllers();
