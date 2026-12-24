@@ -322,7 +322,7 @@ namespace phase_1.Services
                 {
                     column.Item().Text(company?.CompanyName ?? "E-Commerce Store").FontSize(20).SemiBold().FontColor(Colors.Blue.Darken2);
                     column.Item().Text(company?.Address ?? "Hanoi, Vietnam");
-                    column.Item().Text(company?.Hotline ?? "0886528046");
+                    column.Item().Text(company?.Hotline ?? "0900000000");
                     column.Item().Text(company?.Email ?? "hoangquocviet.dev@gmail.com");
                 });
             });
